@@ -16,8 +16,11 @@ Confirmed decisions:
 - Use one fixed foos man, one basket, one active ball, and one player position.
 - Preserve common US regulation basketball geometry at a 1:9 scale wherever practical.
 - Use a 1-1/16 inch (1.0625 inch, approximately 27 mm) ball and a 2 inch rim inside diameter.
-- Use an external certified AC/DC supply. The beginner-built portion operates on low-voltage DC only.
+- Use external certified AC/DC supplies. The beginner-built portion operates on low-voltage DC only.
 - Use a 24 V actuator supply, separate regulated logic power, fused wiring, and an emergency-stop circuit.
+- Use the on-hand Raspberry Pi 3 Model B v1.2 as the supervisory controller for the game session, UI, logging, configuration, and control-by-wire interface.
+- Use the on-hand Arduino Nano Every (ABX00028) as the real-time controller for stepping, sensors, release timing, and local interlocks.
+- Connect the Pi and Arduino through USB serial. Do not connect 5 V Arduino signals directly to the Pi's 3.3 V GPIO.
 - Target an electronics and prototype budget below $500 before tax, with purchases staged to limit risk.
 - Use manual ball retrieval. Automatic ball return is deferred.
 - Use a visible, adjustable spring-assisted shooting linkage to supply shot energy.
@@ -124,26 +127,28 @@ The spring rate, preload range, stroke, arm geometry, and latch actuator remain 
 ## 4. Electrical architecture
 
 ```text
- External 24 V / 5 A AC-DC supply
-                  |
-               Main fuse
-                  |
-          +-------+---------+
-          |                 |
-     Logic branch       K1 motion-enable relay
-          |                 |
-    24 V -> 12 V buck       +---- 24 V -> TMC2209 -> aiming stepper
-          |                 |
-    Arduino UNO R4          +---- 24 V -> future torso driver/actuator
-          |                 |
-    Sensors and controls    +---- 24 V -> 12 V buck
-                                      |
-                                 MOSFET switch
-                                      |
-                                 Electromagnet
+ Raspberry Pi 3 Model B v1.2          External 24 V / 5 A AC-DC supply
+ UI, session, logs, configuration                  |
+ control-by-wire interface                      Main fuse
+          |                                          |
+          | USB serial and logic power          K1 motion-enable relay
+          |                                          |
+ Arduino Nano Every (ABX00028)                       +---- 24 V -> TMC2209 -> aiming stepper
+ real-time motion and interlocks                    |
+          |                                          +---- 24 V -> future torso driver/actuator
+     Sensors, joystick, and controls                 |
+          |                                          +---- 24 V -> 12 V buck
+          |                                                           |
+          +---- Arduino GND to 0V_BUS                          MOSFET switch
+                                                                       |
+                                                                  Electromagnet
 ```
 
-The E-stop removes actuator and magnet power while leaving logic powered for diagnostics. Releasing the E-stop does not automatically resume motion. The bench circuit is not a certified commercial safety system.
+The baseline uses two external supplies: the 24 V motion supply and a conventional 5 V / 2.5 A micro-USB supply for the Pi. The Pi powers the Nano Every through the USB data cable. This is simpler and safer for initial bring-up than integrating a new 5 V high-current regulator.
+
+If a single 24 V input is desired later, a [Pololu D24V50F5](https://www.pololu.com/product/2851) 5 V / 5 A regulator is a candidate for powering the Pi. That option requires short, suitably sized power wiring and verification that the Pi does not report undervoltage; it is not part of the initial baseline.
+
+The Pi must not generate STEP/DIR pulses or implement safety interlocks under Linux. The Nano Every continues to enforce local motion and release interlocks. The E-stop removes actuator and magnet power while leaving both controllers powered for diagnostics. Releasing the E-stop does not automatically resume motion. The bench circuit is not a certified commercial safety system.
 
 ## 5. Budget and bill of materials
 
@@ -154,12 +159,12 @@ Prices are estimates in USD, not live quotations. Taxes and shipping can push th
 | Subsystem | Recommendation | Estimated cost |
 | --- | --- | ---: |
 | External power | [Mean Well GST120A24-R7B](https://www.jameco.com/z/GST120A24-R7B-MEAN-WELL-24-Volt-5-Amp-120-Watt-3-Wire-Regulated-Switching-Table-Top-Power-Supply-DIN4-Plug-Level-VI_2223611.html), 24 V / 5 A, plus the correct grounded AC cord | $50 |
-| Controller | [Arduino UNO R4 Minima](https://docs.arduino.cc/hardware/uno-r4-minima) | $20 |
+| Controllers | On-hand [Raspberry Pi 3 Model B](https://www.raspberrypi.com/products/raspberry-pi-3-model-b/) and [Arduino Nano Every (ABX00028)](https://docs.arduino.cc/resources/datasheets/ABX00028-datasheet.pdf) | $0 |
+| Pi power | 5 V / 2.5 A micro-USB supply, if one is not already available | $10 |
 | Aim motor | NEMA 17, 1.8 degrees, approximately 40-45 N cm and 1.5 A/phase | $15 |
 | Aim driver | TMC2209 STEP/DIR module; the [driver IC](https://www.analog.com/en/products/tmc2209.html) supports up to 2 A RMS with suitable cooling | $12 |
 | Aim reduction | GT2 belt and pulleys, approximately 4:1 | $20 |
-| Logic converter | [Pololu D24V22F12](https://www.pololu.com/product/2855), 24 V to regulated 12 V | $28 |
-| Coil converter | Second D24V22F12 to isolate coil noise from logic | $28 |
+| Coil converter | [Pololu D24V22F12](https://www.pololu.com/product/2855), 24 V to regulated 12 V | $28 |
 | Gripper | 12 V DC holding electromagnet, approximately 10-20 N class; final selection requires a pull test through the actual ball shell | $12 |
 | Coil switching | IRLZ44N-class logic-level MOSFET module or discrete equivalent, gate pull-down, and flyback suppression | $8 |
 | Coil diagnostics | INA219-based current/voltage sensor | $10 |
@@ -168,7 +173,7 @@ Prices are estimates in USD, not live quotations. Taxes and shipping can push th
 | Controls | Self-centering joystick for aim/extension and separate release button | $10 |
 | Safety/protection | Latching 22 mm E-stop, 24 V DC motion relay and socket, main switch, fuse holders, fuses, and strain relief | $45 |
 | Wiring | Terminal blocks, 18-22 AWG power wire, signal wire, connectors, perfboard, 1000 uF and 470 uF capacitors | $50 |
-| **Initial subtotal** | Before tax and shipping | **Approximately $331** |
+| **Initial subtotal** | Before tax and shipping | **Approximately $293** |
 
 ### Deferred purchase allowance
 
@@ -178,19 +183,20 @@ Prices are estimates in USD, not live quotations. Taxes and shipping can push th
 | T8 lead screw, nut, coupling, bearings, and short linear guide | $50 |
 | Spring linkage, ball-cup material, fasteners, and 3D-printing material | $45 |
 | Shipping, replacement connectors, and miscellaneous omissions | $40 |
-| **Approximate total project allowance** | **$493 before tax** |
+| **Approximate total project allowance** | **$455 before tax** |
 
-If prices exceed the allowance, defer optional spares and second-stage hardware rather than substituting unverified power-safety parts. Do not purchase an oscilloscope from this budget unless later testing demonstrates a need.
+If prices exceed the allowance, defer optional spares and second-stage hardware rather than substituting unverified power-safety parts. Do not purchase an oscilloscope from this budget unless later testing demonstrates a need. Replacing the separate Pi supply with the optional integrated D24V50F5 regulator would add approximately $30-35, bringing the estimated total to $485-490 before tax.
 
 ## 6. Power wiring
 
-All power wiring is low-voltage DC. Use a star-ground arrangement: motor and coil currents must not return through the Arduino logic ground path.
+All power wiring is low-voltage DC. The baseline uses two external supplies: 24 V for motion and 5 V for the Pi. Use a star-ground arrangement: motor and coil currents must not return through the Pi, Arduino, or USB ground path.
 
 | Connection | Required wiring |
 | --- | --- |
-| External supply | 24 V to main fuse F1, 5 A, then to `+24_IN`; supply 0 V to `0V_BUS` |
-| Logic branch | `+24_IN` through F2, 1 A, to buck converter 1 input; converter ground to `0V_BUS` |
-| Logic output | Buck 1 regulated 12 V to Arduino VIN and GND. The [UNO R4 Minima documentation](https://docs.arduino.cc/tutorials/uno-r4-minima/cheat-sheet) permits 6-24 V on VIN. |
+| External motion supply | 24 V to main fuse F1, 5 A, then to `+24_IN`; supply 0 V to `0V_BUS` |
+| Pi logic supply | Separate 5 V / 2.5 A micro-USB supply to the Pi; use a suitable cable and confirm that the Pi does not report undervoltage |
+| Controller link | USB data cable between the Pi and Nano Every; the Pi powers the Nano Every through USB |
+| Logic reference | Arduino GND to the `0V_BUS` star point; the Pi ground references this through USB |
 | Motion relay contacts | K1 COM to `+24_IN`; K1 NO becomes `+24_MOTION` |
 | Relay coil | 24 V DC coil controlled by the E-stop NC contact; place a 1N4007 flyback diode across the coil, stripe toward positive |
 | Relay rating | Contacts rated for at least 10 A at 24 V DC, not merely 10 A at AC mains voltage |
@@ -201,14 +207,24 @@ All power wiring is low-voltage DC. Use a star-ground arrangement: motor and coi
 
 Use approximately 18 AWG for the main 24 V wiring and 22 AWG for motor and coil branches. Signal wiring can be 24-26 AWG. Place the main fuse close to the supply input. Use screw terminals, soldered joints, or properly rated connectors for power wiring, not a solderless breadboard.
 
-The relay allows the E-stop contact to switch relay-coil current rather than the full motor load. Pressing the E-stop removes motion and magnet power. The Arduino remains powered so it can report the fault.
+The relay allows the E-stop contact to switch relay-coil current rather than the full motor load. Pressing the E-stop removes motion and magnet power while the Pi and Arduino remain powered. Releasing the E-stop does not automatically resume motion.
 
-## 7. Arduino allocation
+If the Pi or Arduino is unpowered, the driver-enable pull-up disables both stepper drivers and the MOSFET gate pull-down keeps the electromagnet off. The 24 V motion supply must still be treated as live whenever K1 is enabled.
+
+## 7. Controller connections and responsibilities
+
+### Raspberry Pi and Arduino link
+
+Connect the Pi to the Nano Every with a USB data cable, not a charge-only cable. This single connection carries USB serial and powers the Nano Every. Keep D0/RX and D1/TX available for that serial link.
+
+Do not use direct Pi GPIO connections in the baseline. The Pi GPIO is 3.3 V and is not 5 V tolerant. Any later direct UART, I2C, or other GPIO interface to the 5 V Arduino requires appropriate level shifting and a separate wiring review.
+
+### Arduino Nano Every allocation
 
 | Arduino pin | Function | Electrical connection |
 | --- | --- | --- |
-| D0 | Electromagnet MOSFET output | Through 100 ohm gate resistor; 10 kohm gate-to-source pull-down |
-| D1 | Spare | Reserved |
+| D0/RX | Pi USB serial | Reserved for USB serial |
+| D1/TX | Pi USB serial | Reserved for USB serial |
 | D2 | Release button | Button to GND; `INPUT_PULLUP`, pressed = LOW |
 | D3 | Scoring break-beam receiver | Receiver output; interrupt-capable input |
 | D4 | Ball-present switch | Switch to GND; closed when the ball is seated |
@@ -220,15 +236,28 @@ The relay allows the E-stop contact to switch relay-coil current rather than the
 | D10 | Shared driver enable | TMC2209 EN/ENN; active LOW with 10 kohm pull-up to 5 V |
 | D11 | Aim left/end limit | NC switch to GND |
 | D12 | Aim right/end limit | NC switch to GND |
-| D13 | Spare | Reserved for future spring-latch actuator |
+| D13 | Electromagnet MOSFET output | Through 100 ohm gate resistor; 10 kohm gate-to-source pull-down |
 | A0 | Torso lower limit | NC switch to GND |
 | A1 | Torso upper limit | NC switch to GND |
 | A2 | Joystick X | Analog aim command |
 | A3 | Joystick Y | Analog extension command |
-| SDA/SCL | INA219 | Marked I2C pins |
+| A4/SDA | INA219 data | I2C SDA |
+| A5/SCL | INA219 clock | I2C SCL |
 | 5 V/GND | Logic peripherals | TMC VIO, INA219, break-beam sensors, and joystick |
 
+D13 also drives the Nano Every onboard LED, which may mirror the coil command during development. The external gate pull-down holds the MOSFET off while the pin is high impedance. K1 independently removes coil power whenever the E-stop is pressed.
+
 The limit-switch arrangement is fail-safe: triggering a switch or breaking its wire produces the fault-level input. The driver-enable pull-up keeps both drivers disabled while the Arduino is reset or unpowered.
+
+### Responsibility split
+
+| Controller | Responsibilities | Explicit non-responsibilities |
+| --- | --- | --- |
+| Raspberry Pi | Game session, attempts and display state, player-facing status, configuration, logging, timestamps, USB command protocol, target-addressable control-by-wire interface, and future multi-foos expansion | STEP/DIR generation, direct motor/coil power control, E-stop handling, and any safety function that must remain deterministic when Linux stalls |
+| Arduino Nano Every | Real-time stepping and homing, joystick and sensor sampling, score-event capture, electromagnet timing, release interlocks, fault latching, and controlled stop on stale Pi communication | Long-term data storage, player UI, and future multi-foos coordination |
+| Hardwired bench circuit | Fuses, E-stop relay, removal of motion power, and default-disabled driver/MOSFET states | Game logic and shot outcomes |
+
+The Arduino must treat Pi commands as requests, not permission to bypass local interlocks. Loss of the Pi or USB link causes a controlled stop and prevents new shots. Low-level Arduino tests can still be performed from a development computer over USB.
 
 ## 8. Stepper-driver wiring
 
@@ -322,24 +351,26 @@ The scoring beam belongs inside an opaque chute below the basket so rim contact 
 
 ## 11. Assembly and verification sequence
 
-### Stage 1: Power distribution
+### Stage 1: Power and controller links
 
-- Leave motors, controller, coil, and actuators disconnected.
+- Leave motors, coil, and actuators disconnected during initial power checks.
 - Inspect polarity, fuse ratings, grounding, and connector strain relief.
 - Check for shorts with power removed.
-- Apply 24 V and verify buck 1 output before connecting the Arduino.
-- Verify buck 2 separately after the motion relay is tested.
+- Apply 24 V and verify the coil buck output with K1 disabled and enabled as appropriate; keep the coil itself disconnected.
+- Verify the separate Pi 5 V supply and confirm that the Pi does not report undervoltage.
+- Connect the Pi and Nano Every with a USB data cable and confirm USB serial communication before connecting motion hardware.
 
 ### Stage 2: Logic and sensors
 
-- Power the Arduino and confirm USB programming/serial communication.
+- Power the Nano Every from the Pi USB connection and confirm serial communication in both directions.
 - Test release button, joystick, ball-present switch, limit inputs, scoring beam, and INA219.
 - Confirm the drivers remain disabled during reset and boot.
+- Confirm that loss of the Pi/USB link produces a controlled stop and prevents new shots.
 
 ### Stage 3: E-stop
 
 - Confirm K1 removes `+24_MOTION` when the E-stop is pressed.
-- Confirm Arduino logic remains alive and reports the fault.
+- Confirm the Pi and Nano Every remain powered and that the fault is reported over USB.
 - Confirm releasing the E-stop does not re-enable motion.
 - Confirm reset requires the defined fault-reset and homing sequence.
 
@@ -375,7 +406,8 @@ The scoring beam belongs inside an opaque chute below the basket so rim contact 
 
 ## 12. Safety constraints for this prototype
 
-- Use only the external certified AC/DC supply for mains conversion. Do not build a beginner mains-wiring section inside the fixture.
+- Use only external certified AC/DC supplies for mains conversion. Do not build a beginner mains-wiring section inside the fixture.
+- Never apply 5 V to a Raspberry Pi GPIO pin. The baseline avoids direct Pi GPIO signals by using USB serial to the Nano Every; any later GPIO interface requires level shifting and review.
 - A 24 V, 5 A supply can still deliver damaging short-circuit current. Keep the fuse close to the source, insulate exposed terminals, and remove power before rewiring.
 - Remove or mechanically restrain spring energy before servicing the linkage.
 - Treat the spring path, ball path, and return/catch area as pinch and projectile hazards.
@@ -397,13 +429,15 @@ Required measurements:
 
 Remaining design tasks:
 
-1. Select the spring rate, preload adjustment range, stroke, and latch mechanism.
-2. Define the release actuator and its connection to the reserved D13 output.
-3. Establish release height, launch angle, torso stroke, and aiming travel limits.
-4. Validate torso lead-screw force, speed, stroke, and mechanical stops.
-5. Produce the final schematic using the exact purchased module pinouts.
-6. Implement and test the firmware state machine and fault handling.
-7. Calibrate coil-current thresholds, scoring-window timing, homing, and release timing from measurements.
-8. Reassess the budget after live prices and shipping are known.
+1. Confirm the on-hand board markings and headers, Pi power supply, microSD card, and USB data cable.
+2. Select the spring rate, preload adjustment range, stroke, and latch mechanism.
+3. Define the release actuator and assign a suitable Nano Every output after the final pin audit; D13 is now allocated to the electromagnet.
+4. Establish release height, launch angle, torso stroke, and aiming travel limits.
+5. Validate torso lead-screw force, speed, stroke, and mechanical stops.
+6. Implement the Pi supervisory service, Arduino real-time firmware, USB command protocol, and stale-link handling.
+7. Produce the final schematic using the exact module pinouts and the Nano Every pin allocation.
+8. Calibrate coil-current thresholds, scoring-window timing, homing, and release timing from measurements.
+9. Decide whether to retain the separate Pi supply or integrate the optional D24V50F5 regulator after initial bring-up.
+10. Reassess the budget after live prices and shipping are known.
 
-The next useful artifacts are a measured ball specification, a dimensioned linkage sketch, and the exact vendor/model list for the purchased electronics.
+The next useful artifacts are a measured ball specification, a dimensioned linkage sketch, a confirmed inventory of the on-hand boards and cables, and the exact vendor/model list for the remaining electronics.
